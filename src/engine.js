@@ -75,6 +75,8 @@ const TIER_NAME = { T: '예금·일반계좌', F: 'ISA·국내주식', P1: '세�
    year0, inf, endAge, rPre, rPost, crash, nhOn, house, multi, dep,
    taxIndex (true면 세법 기준금액 — 연금소득공제·과표구간·인적공제·1,500만원·2,000만원 — 도 물가만큼 오른다고 봄, 기본 false = 현행법 고정),
    divPre, divPost (일반계좌 수익 중 배당률, 소수. null이면 수익 전체를 이자·배당으로 봄 — 직접 입력 수익률일 때),
+   rSeq (선택: 꺼내 쓰는 시기 n년째 수익률 배열 — 있으면 rPost·crash 대신), ixSeq (선택: t년째 물가 지수 배열 — 있으면 inf 대신),
+   divSeq (선택: 꺼내 쓰는 시기 n년째 일반계좌 배당·이자율 배열 — 있으면 divPost 대신),
    spend (월, 오늘 돈 가치), spendAge, spend2 (중간 변경: 본인 spendAge부터 월 spend2, 없으면 null),
    persons: [{ age, retireAge(본인만, 배우자는 같은 해 은퇴), income(true/false),
      sev(은퇴 때 퇴직금 세전), sevYears, sevMode 'lump'|'irp',
@@ -123,7 +125,7 @@ function simulateOnce(p, order, capNoPub) {
   }
 
   for (let t = 0; t <= endT; t++) {
-    const yr = p.year0 + t, ix = Math.pow(1 + p.inf, t);
+    const yr = p.year0 + t, ix = p.ixSeq ? p.ixSeq[t] : Math.pow(1 + p.inf, t);   // ixSeq: 과거 연도별 물가 지수(그해에 은퇴했다면)
     const kx = p.taxIndex ? ix : 1;                     // 세법 기준금액 물가연동이면 오늘 돈 가치로 세금 계산
     const ct = (pub, priv, ded) => compTax(pub / kx, priv / kx, ded) * kx;
     const SEP = TAX.SEP_LIMIT * kx;
@@ -161,7 +163,7 @@ function simulateOnce(p, order, capNoPub) {
 
     // ---------- 꺼내 쓰는 시기 ----------
     const tr = t - R;
-    const r = p.crash && tr < 2 ? -0.2 : p.rPost;
+    const r = p.rSeq ? p.rSeq[tr] : (p.crash && tr < 2 ? -0.2 : p.rPost);   // rSeq: 은퇴 n년째 실제 수익률(그해에 은퇴했다면)
     const mon = (p.spend2 != null && ages[0] >= p.spendAge) ? p.spend2 : p.spend;
     const spendY = mon * 12 * ix;
     const pub = P.map((x, i) => (ages[i] >= x.npsStart ? x.npsMon * 12 * ix : 0));
@@ -260,7 +262,8 @@ function simulateOnce(p, order, capNoPub) {
       x.F *= 1 + r;
     });
     P.forEach((x, i) => {
-      const dt = growT(x, r, p.divPost, sold[i]); sum.taxDiv += dt; row.taxDiv = (row.taxDiv || 0) + dt;
+      // divSeq: 은퇴 n년째 배당·이자율(그해에 은퇴했다면)
+      const dt = growT(x, r, p.divSeq ? p.divSeq[tr] : p.divPost, sold[i]); sum.taxDiv += dt; row.taxDiv = (row.taxDiv || 0) + dt;
       if (x.lastFin > TR.FIN_INCOME.threshold * kx) sum.finWarnYears++;
     });
 
@@ -309,8 +312,79 @@ function maxSpend(p) {
   return lo;
 }
 
+/* ---- 그해에 은퇴했다면: 과거 실제 연도별 수익률로 다시 계산 ----
+ HIST.stock: S&P500 총수익(배당 재투자) 지수의 원화 환산 연간 수익률 = (연말 지수 × 연말 원/달러) ÷ (전년 연말 지수 × 전년 연말 원/달러) − 1
+   지수: Yahoo Finance ^SP500TR 종가 · 환율: 서울외국환중개 매매기준율(연말 거래일 또는 그 직전 값) · 보수·세금 빼기 전
+ HIST.cpi: 한국 소비자물가 상승률 (World Bank FP.CPI.TOTL.ZG, 2026-11-11 갱신본)
+ 둘 다 1991~2025년 35개 연도. 없는 해를 지어내거나 다른 기간을 이어 붙이지 않는다. */
+const HIST = {
+  from: 1991, to: 2025,
+  stock: [0.385512, 0.115247, 0.128284, -0.009979, 0.347187, 0.34252, 1.235667, 0.097355, 0.147877, -0.006446, -0.06671, -0.294844, 0.284055, -0.033739, 0.018161, 0.062611, 0.064697, -0.155558, 0.174232, 0.122351, 0.034029, 0.077352, 0.304356, 0.184177, 0.080984, 0.154467, 0.080102, -0.002165, 0.36155, 0.11261, 0.402392, -0.124605, 0.284899, 0.425306, 0.150653],
+  cpi: [0.093328, 0.062133, 0.04801, 0.062659, 0.044807, 0.049245, 0.044389, 0.075136, 0.00813, 0.022592, 0.040666, 0.027623, 0.035149, 0.035907, 0.027538, 0.022423, 0.025346, 0.046739, 0.027565, 0.029393, 0.04026, 0.021871, 0.013013, 0.012748, 0.007063, 0.009717, 0.019443, 0.014758, 0.00383, 0.005373, 0.024983, 0.050895, 0.035975, 0.023217, 0.021231],
+  safeOverCpi: 0.01,   // 주식이 아닌 몫(예금·채권)은 그해 물가 + 연 1%p로 가정 — 실제 예금금리는 1996~2025년 평균 물가 + 약 1.7%p, 2010년 이후 약 0.5%p (World Bank FR.INR.DPST, 해마다 금리 − 물가의 단순 평균)
+  divStock: 0.015,     // 직접 입력 수익률(배당률 모름)일 때 주식 몫의 배당률 가정(S&P500 배당률 약 1.5%) — 세금·건보료 판정용. 예금 몫은 이자 전체
+};
+
+// 시작 연도 Y에 은퇴했다고 보고 꺼내 쓰는 시기에 Y, Y+1, …년의 실제 수익률·물가를 넣는다. 은퇴 전 모으는 시기는 입력값 그대로.
+// 데이터가 끝나는 해(HIST.to)에서 멈춘다 — 그때까지 안 바닥나면 'open'(판정 안 됨). eq = 주식 비중(0~1)
+function historyWindow(p, Y, eq, H = HIST) {
+  const me = p.persons[0], R = Math.max(0, me.retireAge - me.age);
+  const need = Math.max(R, p.endAge - me.age) - R + 1;          // 계획한 꺼내 쓰는 햇수
+  const n = Math.min(need, H.to - Y + 1);                       // 데이터로 확인할 수 있는 햇수
+  const i0 = Y - H.from;
+  const rSeq = [], ixSeq = [], divSeq = [];
+  const dS = p.divPost != null ? p.divPost : H.divStock;          // 주식 몫 배당률: 종목 모드면 고른 종목 배당률, 직접 입력이면 S&P500 가정
+  for (let k = 0; k < n; k++) {
+    const safe = H.cpi[i0 + k] + H.safeOverCpi;
+    rSeq.push(eq * H.stock[i0 + k] + (1 - eq) * safe);
+    divSeq.push(eq * dS + (1 - eq) * Math.max(0, safe));          // 예금 몫은 이자 전체가 이자소득
+  }
+  for (let t = 0; t <= R; t++) ixSeq.push(Math.pow(1 + p.inf, t));
+  for (let k = 0; k < n; k++) ixSeq.push(ixSeq[R + k] * (1 + H.cpi[i0 + k]));   // 연말 = 다음 해 연초 물가
+  const res = simulate({ ...p, crash: false, endAge: me.age + R + n - 1, rSeq, ixSeq, divSeq });
+  const endT = R + n - 1, endRow = res.rows[endT];
+  const status = res.depleteT != null ? 'depl' : n >= need ? 'full' : 'open';
+  return {
+    y: Y, n, need, status, deplAge: res.deplAge, deplYear: res.depleteT == null ? null : Y + res.depleteT - R,
+    lastAge: me.retireAge + n - 1, lastYear: Y + n - 1,
+    endReal: endRow.total / ixSeq[endT + 1],                      // 마지막 해 연말 금융자산(오늘 돈 가치)
+    retireReal: res.retireAssets / ixSeq[R],
+    r1: rSeq[0], r3: n >= 3 ? rSeq.slice(0, 3).reduce((a, r) => a * (1 + r), 1) - 1 : null,   // 3년이 안 되면 null(화면엔 —)
+    res,
+  };
+}
+
+// 모든 시작 연도 결과와 요약.
+// 가장 나빴던 해 = 바닥난 해가 있으면 가장 일찍 바닥난 해(데이터 끝 전에 바닥났으면 결과가 확정), 없으면 끝까지 확인된 해 중 가장 적게 남은 해.
+// 중간·가장 좋았던 해 = 계획 나이까지 데이터로 끝까지 확인된 시작 연도(complete)에서만 고른다(늦게 시작해 아직 진행 중인 해를 빼면 나쁜 쪽으로 치우치므로).
+function simulateHistory(p, eq = 1, H = HIST) {
+  const wins = [];
+  for (let Y = H.from; Y <= H.to; Y++) wins.push(historyWindow(p, Y, eq, H));
+  const cnt = s => wins.filter(w => w.status === s).length;
+  const full = cnt('full'), depl = cnt('depl'), open = cnt('open');
+  const key = w => (w.status === 'depl' ? w.deplAge : 1e4 + w.endReal / 1e12);
+  const sorted = a => a.slice().sort((x, y) => key(x) - key(y) || x.y - y.y);
+  const comp = sorted(wins.filter(w => w.n >= w.need));
+  const worstPool = sorted(wins.filter(w => w.status === 'depl' || w.n >= w.need));
+  const need = wins[0].need, nData = H.to - H.from + 1, me = p.persons[0];
+  const lastComp = H.to - need + 1;                              // 끝까지 확인되는 마지막 시작 연도
+  return {
+    wins, N: wins.length, full, depl, open, need, eq,
+    // 서로 겹치지 않게 나눈 세 묶음(합 = N): 끝까지 확인(nComp) · 늦게 시작해 2025년 전에 이미 바닥(lateDepl) · 아직 확인 중(open)
+    nComp: comp.length, compFull: comp.filter(w => w.status === 'full').length,   // 끝까지 확인된 시작 연도 수, 그중 버틴 수
+    lateDepl: wins.filter(w => w.status === 'depl' && w.n < w.need).length,
+    lastComp,
+    with97: comp.length > 0 && comp.every(w => w.y <= 1997 && w.y + need - 1 >= 1997),   // 끝까지 본 해가 모두 1997년(원화 +124%)을 지남
+    fitAge: me.age + Math.max(0, me.retireAge - me.age) + nData - 1,                   // 이 나이 이하로 계획하면 끝까지 확인되는 해가 생김
+    cagr: Math.pow(H.stock.reduce((a, r) => a * (1 + r), 1), 1 / nData) - 1,          // 원화 S&P500 연평균(복리)
+    indep: Math.floor((H.to - H.from + 1) / need),               // 서로 겹치지 않는 구간 수
+    worst: worstPool[0] || null,
+    median: comp.length ? comp[Math.floor((comp.length - 1) / 2)] : null, best: comp.length ? comp[comp.length - 1] : null,
+  };
+}
+
 if (typeof module !== 'undefined') module.exports = {
   TAX, NH, pensionRate, retireFactor, progressiveTax, pensionDeduction, compTax, retirementTax,
   houseTaxBase, propPoints, nhRegional, nhDependentOk, npsLegalAge, npsFactor, ORDERS, CAPS_NOPUB, TIER_NAME,
-  simulateOnce, simulate, maxSpend,
+  simulateOnce, simulate, maxSpend, HIST, historyWindow, simulateHistory,
 };

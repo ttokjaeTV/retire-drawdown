@@ -140,5 +140,84 @@ eq('공적연금 672.5만 → 소득분 하한 20,160', E.nhRegional({ pub: [6.7
   const c = E.simulateOnce(base({ rPre: 0.1, crash: true, endAge: 61, spend: 0, me: { age: 59, ntc: 1e8 } }), E.ORDERS[0], 15e6);
   eq('+10% 후 −20%: ③ 1,000만이 먼저 0', c.rows[1].bal[0].b3, 0, 0);
   eq('+10% 후 −20%: ① 8,800만', c.rows[1].bal[0].b1, 8.8e7, 1); }
+// 21) 그해에 은퇴했다면: rSeq·ixSeq를 넣으면 그 수익률·물가로 계산 (손계산)
+{ const p0 = base({ endAge: 62, me: { isa: 1e8 } });   // 60세 은퇴, 3년, ISA만 → 세금·건보료 없음
+  const o = E.simulateOnce({ ...p0, rSeq: [0.1, -0.2, 0.05], ixSeq: [1, 1.1, 1.21, 1.3] }, E.ORDERS[0], 15e6);
+  const F1 = (1e8 - 12e6) * 1.1, F2 = (F1 - 12e6 * 1.1) * 0.8, F3 = (F2 - 12e6 * 1.21) * 1.05;
+  eq('과거 1년차 ISA (1억−1,200만)×1.1', o.rows[0].bal[0].F, F1, 1);
+  eq('과거 2년차 생활비 = 1,200만×물가지수 1.1', o.rows[1].spend, 12e6 * 1.1, 1);
+  eq('과거 2년차 ISA ×0.8', o.rows[1].bal[0].F, F2, 1);
+  eq('과거 3년차 ISA', o.rows[2].bal[0].F, F3, 1);
+  // 폭락 가정은 rSeq가 있으면 쓰지 않는다
+  const c = E.simulateOnce({ ...p0, crash: true, rSeq: [0.1, -0.2, 0.05], ixSeq: [1, 1.1, 1.21, 1.3] }, E.ORDERS[0], 15e6);
+  eq('rSeq가 있으면 폭락 가정 무시', c.rows[0].r * 100, 10, 1e-9);
+  // rSeq = rPost 반복, ixSeq = (1+inf)^t 면 기존 계산과 완전히 같다
+  const q = base({ inf: 0.025, rPost: 0.04, rPre: 0.06, endAge: 95, nhOn: true, house: 4e8, me: { age: 53, retireAge: 60, sev: 1e8, sevYears: 20, sevMode: 'irp', tc: 1e8, isa: 3e7, cash: 5e7, nps: 1.2e6 } });
+  const same = E.simulate({ ...q, rSeq: Array(36).fill(0.04), ixSeq: Array.from({ length: 44 }, (_, t) => Math.pow(1.025, t)) });
+  eq('상수 배열 주입 = 기존 결과 (완전히 같음)', JSON.stringify(same) === JSON.stringify(E.simulate(q)) ? 1 : 0, 1, 0); }
+// 22) 과거 데이터·창 나누기
+{ const H = E.HIST;
+  eq('과거 데이터 35개 연도 (1991~2025)', H.stock.length === 35 && H.cpi.length === 35 && H.to - H.from + 1 === 35 ? 1 : 0, 1, 0);
+  eq('1997년 원화 S&P500 +123.6% (외환위기 환율 급등)', H.stock[1997 - 1991] * 1000, 1235.667, 0.001);
+  eq('2008년 원화 −15.6%', H.stock[2008 - 1991] * 1000, -155.558, 0.001);
+  // 60세 은퇴·95세까지 = 36년 → 1991년 시작도 2025년까지 35년만 확인 가능 → 판정 안 됨(open)
+  const p1 = base({ endAge: 95, spend: 1e6, me: { isa: 3e8 } });
+  const w = E.historyWindow(p1, 1991, 1);
+  eq('36년 계획: 1991년 시작은 35년만 확인', w.n, 35, 0);
+  eq('36년 계획: 판정 안 됨', w.status === 'open' ? 1 : 0, 1, 0);
+  eq('마지막 확인 나이 = 60+34 = 94세', w.lastAge, 94, 0);
+  // 주식 0%면 수익률 = 그해 물가 + 1%p
+  const w0 = E.historyWindow(base({ endAge: 62, me: { isa: 1e8 } }), 2022, 0);
+  eq('주식 0%: 2022년 수익률 = 물가 5.09% + 1%p', w0.r1 * 1e4, (H.cpi[31] + 0.01) * 1e4, 1e-6);
+  // 손계산: 2022년 60세 은퇴, ISA 1억, 연 1,200만(오늘 돈 가치), 3년, 주식 100%
+  const w2 = E.historyWindow(base({ endAge: 62, me: { isa: 1e8 } }), 2022, 1);
+  const s = H.stock, cp = H.cpi, i = 31;
+  let F = (1e8 - 12e6) * (1 + s[i]); F = (F - 12e6 * (1 + cp[i])) * (1 + s[i + 1]); F = (F - 12e6 * (1 + cp[i]) * (1 + cp[i + 1])) * (1 + s[i + 2]);
+  eq('2022년 은퇴 3년 뒤 ISA 손계산', w2.res.rows[2].bal[0].F, F, 1);
+  eq('2022년 은퇴: 끝까지 확인(full)', w2.status === 'full' ? 1 : 0, 1, 0);
+  eq('남은 돈 오늘 돈 가치 = 명목 ÷ 3년 물가', w2.endReal, F / ((1 + cp[i]) * (1 + cp[i + 1]) * (1 + cp[i + 2])), 1);
+  // 요약: 10년 계획(60~69세) → 1991~2016년 26개 판정, 2017~2025년 9개 판정 안 됨
+  const h = E.simulateHistory(base({ endAge: 69, spend: 2e6, me: { isa: 2e8 } }), 1);
+  eq('10년 계획: 판정 안 된 시작 연도 9개', h.open, 9, 0);
+  eq('10년 계획: 판정 26개 = 바닥 + 완주', h.full + h.depl, 26, 0);
+  eq('겹치지 않는 구간 35÷10 = 3개', h.indep, 3, 0);
+  eq('가장 나쁜 해가 가장 좋은 해보다 나쁘거나 같음', (h.worst.status === 'depl' ? h.worst.deplAge : 999) <= (h.best.status === 'depl' ? h.best.deplAge : 999) ? 1 : 0, 1, 0);
+  eq('10년 계획: 끝까지 확인된 시작 연도 = 1991~2016 26개', h.nComp, 26, 0);
+  eq('중간·가장 좋은 해는 끝까지 확인된 해(2016년 이전)에서만', h.median.y <= 2016 && h.best.y <= 2016 ? 1 : 0, 1, 0);
+  // 36년 계획(데이터 35년)이면 끝까지 확인된 해가 없어 중간·가장 좋은 해를 내지 않는다
+  const h36 = E.simulateHistory(p1, 1);
+  eq('36년 계획: 끝까지 확인된 시작 연도 0개', h36.nComp, 0, 0);
+  eq('36년 계획: 중간·가장 좋은 해 없음', h36.median === null && h36.best === null ? 1 : 0, 1, 0);
+  eq('36년 계획: 겹치지 않는 구간 0개', h36.indep, 0, 0); }
+// 23) 감사 지적 반영: 겹치지 않는 나눔·3년 누적·1997년 알림·나이 안내·배당률 가정
+{ const H = E.HIST;
+  const h10 = E.simulateHistory(base({ endAge: 69, spend: 2e6, me: { isa: 2e8 } }), 1);
+  eq('10년: 끝까지 확인 + 중간 바닥 + 확인 중 = 35', h10.nComp + h10.lateDepl + h10.open, 35, 0);
+  eq('10년: 마지막 끝까지 확인 연도 2016', h10.lastComp, 2016, 0);
+  eq('10년: 2016년 시작은 1997년을 안 지남 → 알림 없음', h10.with97 ? 1 : 0, 0, 0);
+  const h30 = E.simulateHistory(base({ endAge: 89, spend: 1e6, me: { isa: 3e8 } }), 1);
+  eq('30년: 나눔 합 35', h30.nComp + h30.lateDepl + h30.open, 35, 0);
+  eq('30년: 끝까지 확인 1991~1996 → 모두 1997년 지남', h30.with97 ? 1 : 0, 1, 0);
+  const h35 = E.simulateHistory(base({ endAge: 94, spend: 1e6, me: { isa: 3e8 } }), 1);
+  eq('35년: 끝까지 확인은 1991년 하나', h35.lastComp, 1991, 0);
+  const h36 = E.simulateHistory(base({ endAge: 95, spend: 1e6, me: { isa: 3e8 } }), 1);
+  eq('36년: 끝까지 확인하려면 94세 이하(60+35−1)', h36.fitAge, 94, 0);
+  eq('36년: 나눔 합 35', h36.nComp + h36.lateDepl + h36.open, 35, 0);
+  const pr = base({ endAge: 62, me: { isa: 1e8 } });
+  eq('2025년 시작(1년)은 첫 3년 누적 없음', E.historyWindow(pr, 2025, 1).r3 === null ? 1 : 0, 1, 0);
+  eq('2024년 시작(2년)도 없음', E.historyWindow(pr, 2024, 1).r3 === null ? 1 : 0, 1, 0);
+  eq('2023년 시작(3년)은 있음', (1 + H.stock[32]) * (1 + H.stock[33]) * (1 + H.stock[34]) - 1, E.historyWindow(pr, 2023, 1).r3, 1e-12);
+  const g = Math.pow(H.stock.reduce((a, r) => a * (1 + r), 1), 1 / 35) - 1;
+  eq('연평균(복리) = 35년 곱의 35제곱근', h10.cagr, g, 1e-12);
+  eq('연평균(복리) 약 13.5%', Math.round(h10.cagr * 1000), 135, 0);
+  // 배당률: 직접 입력(배당률 모름)이면 주식 몫 1.5%로 판정 = divPost 1.5%를 준 것과 같다
+  const pc = base({ endAge: 79, spend: 1e6, me: { cash: 3e8 } });
+  const wd = E.historyWindow(pc, 2000, 1), w15 = E.historyWindow({ ...pc, divPost: H.divStock }, 2000, 1), w30 = E.historyWindow({ ...pc, divPost: 0.03 }, 2000, 1);
+  eq('직접 입력 = 배당률 1.5% 가정', JSON.stringify(wd.res) === JSON.stringify(w15.res) ? 1 : 0, 1, 0);
+  eq('종목 모드는 그 배당률(3%)로 → 판정용 배당이 다름', w30.res.rows[0].fin[0] > wd.res.rows[0].fin[0] ? 1 : 0, 1, 0);
+  eq('일반계좌 세금은 해마다 잡힘(과거 계산)', wd.res.sum.taxDiv > 0 ? 1 : 0, 1, 0);
+  // divSeq를 divPost와 같은 상수로 주면 기존 계산과 완전히 같다
+  const q = base({ inf: 0.025, rPost: 0.04, endAge: 90, nhOn: true, divPost: 0.02, me: { cash: 3e8, isa: 5e7 } });
+  eq('divSeq 상수 = divPost (완전히 같음)', JSON.stringify(E.simulate({ ...q, divSeq: Array(31).fill(0.02) })) === JSON.stringify(E.simulate(q)) ? 1 : 0, 1, 0); }
 console.log('예시 결과: 고갈', best.deplAge, '순서', best.order.join('>'), 'cap', best.capNoPub / 1e4, '최대 월', Math.round(E.maxSpend(big) / 1e4));
 console.log(fail ? `\n${fail} FAIL` : '\nALL PASS');

@@ -500,6 +500,31 @@
   .v-sub { font-size: 15px; font-weight: 600; color: #E6DDD0; line-height: 1.6; }
   .stats .stat-value { font-size: 26px; }
   .sub-title { font-size: 17px; font-weight: 900; margin: 26px 0 10px; letter-spacing: -.3px; }
+  /* 그해에 은퇴했다면 */
+  .hist-intro { font-size: 15px; font-weight: 600; color: var(--ink-soft); line-height: 1.65; margin: 0; }
+  .hist-intro b { color: var(--ink); font-weight: 900; }
+  #hist-body { margin-top: 18px; }
+  .hist-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 18px; }
+  .hist-ctl label { font-size: 14px; font-weight: 800; color: var(--ink-soft); }
+  .hist-ctl select { width: auto; min-width: 200px; }
+  .hist-ctl-note { font-size: 12.5px; font-weight: 600; color: var(--ink-mute); }
+  .hist-verdict .v-main { font-size: 26px; }
+  #hist-stats { margin-bottom: 14px; }
+  #hist-stats .stat-value { font-size: 24px; }
+  #hist-alerts { display: grid; gap: 8px; margin-bottom: 6px; }
+  .hist-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; font-weight: 700; color: var(--ink-soft); margin: 10px 0 18px; }
+  .hist-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  #hist-table td.depl { color: #2E5E8A; font-weight: 800; } #hist-table td.full { color: var(--green); font-weight: 800; } #hist-table td.open { color: var(--ink-mute); }
+  #hist-table td.neg { color: #2E5E8A; }
+  .hist-notes { margin-top: 18px; }
+  .hist-notes ul { margin: 6px 0 0; padding-left: 18px; font-weight: 600; font-size: 13.5px; }
+  .hist-notes li { margin-bottom: 4px; }
+  @media (max-width: 768px) {
+    .hist-intro { font-size: 14px; }
+    .hist-ctl select { width: 100%; min-width: 0; }
+    .hist-verdict .v-main { font-size: 22px; }
+    #hist-stats .stat-value { font-size: 21px; }
+  }
   .levers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   .lever { border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; background: var(--white); }
   .lv-t { font-size: 14px; font-weight: 900; } .lv-s { font-size: 12.5px; font-weight: 600; color: var(--ink-mute); margin-top: 2px; }
@@ -769,6 +794,61 @@
       <div><div class="chart-title">해마다 쓰는 돈을 어디서 마련하나</div><div class="chart-subtitle">생활비 + 건보료 + 세금 · 은퇴한 해부터</div></div>
     </div>
     <div class="chart-container"><canvas id="src-chart"></canvas></div>
+  </div>
+
+  <!-- 그해에 은퇴했다면 (과거 실제 수익률·물가로 다시 계산) -->
+  <div class="card" id="hist">
+    <div class="chart-head">
+      <div><div class="chart-title">그해에 은퇴했다면</div><div class="chart-subtitle">1991~2025년에 실제로 있었던 수익률·물가를 은퇴 첫해부터 차례로 넣어 다시 계산</div></div>
+      <label class="tgl" data-member-click="그해에 은퇴했다면"><input type="checkbox" id="hist-on"><span>과거로 계산해 보기</span></label>
+    </div>
+    <p class="hist-intro">위 결과는 수익률이 해마다 똑같다고 본 계산이에요. 실제로는 같은 평균 수익률이어도 <b>은퇴 직후 몇 년이 나빴는지</b>에 따라 바닥나는 나이가 크게 달라져요. 켜면 1991년부터 2025년까지 해마다 “그해에 은퇴했다면” 지금 계획이 몇 살까지 버텼을지 한 해씩 다시 계산합니다.</p>
+    <div id="hist-body" hidden>
+      <div class="hist-ctl">
+        <label for="hist-eq">모아 둔 돈 중 주식 비중</label>
+        <select id="hist-eq">
+          <option value="100">주식 100%</option>
+          <option value="80">주식 80% · 예금 20%</option>
+          <option value="60">주식 60% · 예금 40%</option>
+          <option value="40">주식 40% · 예금 60%</option>
+        </select>
+        <span class="hist-ctl-note">주식 = 미국 S&amp;P500(배당 포함, 원화로 환산) · 예금 = 그해 물가 + 1%p</span>
+      </div>
+      <div class="verdict hist-verdict" id="hist-verdict"></div>
+      <div class="grid-3" id="hist-stats"></div>
+      <div class="alerts" id="hist-alerts"></div>
+      <div class="sub-title">시작한 해마다 몇 살까지 버텼나</div>
+      <div class="chart-container"><canvas id="hist-chart"></canvas></div>
+      <div class="hist-legend"><span><i style="background:#2E5E8A"></i>중간에 바닥</span><span><i style="background:#4A5A4A"></i>계획 나이까지 버팀</span><span><i style="background:#C9C1B6"></i>2025년까지 아직 남아 있음(결과 모름)</span></div>
+      <details class="fold" id="hist-fold">
+        <summary>
+          <div><div class="chart-title">시작한 해별 결과 표</div><div class="chart-subtitle">첫해 수익률·첫 3년 누적·결과·남은 돈</div></div>
+          <span class="fold-btn"><span class="open-txt">펼치기 ▾</span><span class="close-txt">접기 ▴</span></span>
+        </summary>
+        <p class="scroll-hint sh-on" aria-hidden="true">← 옆으로 밀어 보세요 →</p>
+        <div class="table-wrap">
+          <table class="data-table" id="hist-table">
+            <thead><tr><th>은퇴한 해</th><th>첫해 수익률</th><th>첫 3년 누적</th><th>결과</th><th>남은 돈 (오늘 돈 가치)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+      <div class="formula-box hist-notes">
+        <div class="eq">이렇게 계산했어요</div>
+        <ul>
+          <li><b>주식</b>: 미국 S&amp;P500 총수익지수(배당 재투자)를 해마다 연말 원/달러 환율로 바꾼 수익률. 지수 Yahoo Finance ^SP500TR, 환율 서울외국환중개 매매기준율. 운용보수·세금 빼기 전 숫자예요.</li>
+          <li><b>예금(주식이 아닌 돈)</b>: 그해 한국 물가상승률 + 1%p. 실제 예금금리(World Bank, 1996~2025년)는 평균 물가 + 1.7%p, 2010년 이후는 물가 + 0.5%p 정도였어요.</li>
+          <li><b>물가</b>: 은퇴한 뒤에는 그해 실제 한국 소비자물가 상승률(World Bank)로 생활비·건보료·공적연금을 올려요. 은퇴 전 모으는 기간은 위에 넣은 수익률·물가 그대로예요.</li>
+          <li><b>남은 돈</b>은 위 결과처럼 오늘 돈 가치예요(은퇴한 뒤로는 그때그때 실제 물가로 나눈 값).</li>
+          <li>위에서 고른 종목·수익률 대신 <b>주식은 모두 S&amp;P500으로</b> 봐요. 보수적 보정·‘은퇴 직후 폭락’은 여기서 쓰지 않아요.</li>
+          <li id="hist-div-note"></li>
+        </ul>
+        <small>※ 데이터는 1991~2025년 35개 연도뿐이에요. 그보다 긴 계획은 끝까지 확인할 수 없어 “아직 남아 있음”으로 두고, 없는 해를 지어내거나 다른 기간을 이어 붙이지 않았어요.<br>
+        ※ 시작한 해가 1년씩만 달라 기간이 대부분 겹쳐요. 35개 결과는 서로 독립된 35번의 경험이 아니에요.<br>
+        ※ 1997~98년 외환위기 때는 원/달러 환율이 크게 올라 원화로 본 S&amp;P500이 1997년 +124%였어요. 1990년대엔 개인이 미국 주식에 투자하기도 어려웠어요.<br>
+        ※ 이 기간 원화 S&amp;P500은 연평균(복리) 약 <span id="hist-cagr"></span>로, 위에 넣은 수익률보다 높을 수 있어요. 과거 결과는 앞으로를 보장하지 않으며 특정 상품의 매수·매도 권유가 아닙니다.</small>
+      </div>
+    </div>
   </div>
 
   <!-- 연도별 -->
@@ -1212,8 +1292,8 @@ const PPR = TR.RETIREMENT_INCOME_TAX.pensionPayRatio, RBA = TR.PENSION.rateByAge
 // 입력칸 목록 (공유 링크·저장에 쓴다)
 const FIELDS = ['age', 'retire-age', 'end-age', 'inf', 'spend', 'spend-age', 'spend2', 'sp-age', 'rr-pre', 'rr-post',
   'me-sev', 'me-sev-years', 'me-tc', 'me-ntc', 'me-isa', 'me-cash', 'me-ctc', 'me-cisa', 'me-nps', 'me-nps-age',
-  'sp-sev', 'sp-sev-years', 'sp-tc', 'sp-ntc', 'sp-isa', 'sp-cash', 'sp-ctc', 'sp-cisa', 'sp-nps', 'sp-nps-age', 'house'];
-const CHECKS = ['nh-on', 'crash', 'tax-index', 'spend2-on', 'multi', 'dep'];
+  'sp-sev', 'sp-sev-years', 'sp-tc', 'sp-ntc', 'sp-isa', 'sp-cash', 'sp-ctc', 'sp-cisa', 'sp-nps', 'sp-nps-age', 'house', 'hist-eq'];
+const CHECKS = ['nh-on', 'crash', 'tax-index', 'spend2-on', 'multi', 'dep', 'hist-on'];
 const SEGS = { hh: 'hh-seg', spinc: 'spinc-seg', meSev: 'me-sevmode', spSev: 'sp-sevmode', adj: 'adj-seg' };
 const DEFAULTS = {};
 FIELDS.forEach(id => { DEFAULTS[id] = $(id).value; });
@@ -1284,12 +1364,13 @@ function updateHints(p, res) {
 }
 
 /* ---- 멤버십 잠금: 잠긴 상태(TJLock.locked())일 때만 무료 설정으로 맞춘다. 꺼져 있으면 아무 일도 하지 않는다 ----
-   부부 → 1인, 종목으로 정하기 → 직접 입력, 은퇴 직후 폭락·세법 물가연동 → 끔. 담아 둔 종목·배우자 입력값은 그대로 둔다. */
+   부부 → 1인, 종목으로 정하기 → 직접 입력, 은퇴 직후 폭락·세법 물가연동·그해에 은퇴했다면 → 끔. 담아 둔 종목·배우자 입력값은 그대로 둔다. */
 function lockFree() {
   if (!(window.TJLock && TJLock.locked())) return '';
   let label = '';
   if (ST.hh === 'couple') { setSeg('hh', 'single'); label = '부부 모드'; }
   if ($('crash').checked || $('tax-index').checked) { $('crash').checked = false; $('tax-index').checked = false; label = label || '은퇴 직후 폭락·세법 물가연동'; }
+  if ($('hist-on').checked) { $('hist-on').checked = false; label = label || '그해에 은퇴했다면'; }
   let pf = false;
   ['Pre', 'Post'].forEach(ph => { const s = PF.getState(ph); if (s.mode !== 'man') { PFS[ph] = { mode: 'man', h: s.h }; pf = true; } });
   if (pf) { PF.render(); label = label || '종목으로 수익률 정하기'; }
@@ -1297,7 +1378,7 @@ function lockFree() {
 }
 
 /* ---- 계산 + 그리기 ---- */
-let balChart = null, srcChart = null, last = null;
+let balChart = null, srcChart = null, histChart = null, last = null;
 function render() {
   lockFree();
   const p = readParams();
@@ -1354,6 +1435,7 @@ function render() {
   renderCharts(p, res);
   renderTable(p, res);
   renderInsight(p, res);
+  renderHistory(p);
   saveLocal();
 }
 
@@ -1473,6 +1555,91 @@ function renderInsight(p, res) {
   $('ins-desc').innerHTML = `<ul>${li.map(x => `<li>${x}</li>`).join('')}</ul>`;
 }
 
+/* ---- 그해에 은퇴했다면: 1991~2025년 실제 수익률·물가를 시작 연도마다 넣어 다시 계산 (켰을 때만, 계산이 무거워 잠깐 뒤에) ---- */
+const HIST_COL = { depl: '#2E5E8A', full: '#4A5A4A', open: '#C9C1B6' };
+const sPct = x => x == null ? '—' : (x < 0 ? '−' : '+') + Math.abs(x * 100).toFixed(1) + '%';
+// 35번을 서로 겹치지 않게 나눈 문구 — 화면 결론과 결과 글 복사가 같이 쓴다
+function histParts(h, endAge) {
+  const cb = h.nComp - h.compFull;   // 끝까지 확인한 해 중 바닥
+  const a = h.nComp ? [`끝까지 확인 ${h.nComp}번 중 ${h.compFull}번 ${endAge}세까지 버팀${cb ? `(${cb}번은 그 전에 바닥)` : ''}`] : [`${endAge}세까지 끝까지 확인한 해 0번`];
+  if (h.open) a.push(`아직 확인 중 ${h.open}번(2025년까지 남아 있음, 그 뒤는 모름)`);
+  if (h.lateDepl) a.push(`계획 기간을 다 보기 전에 바닥 ${h.lateDepl}번`);
+  return a.join(' · ') + ` — 모두 ${h.N}번`;
+}
+function histResult(w, endAge) {
+  return w.status === 'depl' ? `${w.deplAge}세(${w.deplYear}년)에 바닥`
+    : w.status === 'full' ? `${endAge}세까지 버팀` : `${w.lastYear}년(${w.lastAge}세)까지 남아 있음`;
+}
+let histTimer = null;
+function renderHistory(p) {
+  const on = $('hist-on').checked;
+  $('hist-body').hidden = !on;
+  clearTimeout(histTimer);
+  if (last) last.hist = null;
+  if (!on) { if (histChart) { histChart.destroy(); histChart = null; } return; }
+  if (!['100', '80', '60', '40'].includes($('hist-eq').value)) $('hist-eq').value = '100';
+  $('hist-verdict').innerHTML = '<div class="v-k">그해에 은퇴했다면</div><div class="v-main">계산 중…</div>';
+  histTimer = setTimeout(() => drawHistory(p, +$('hist-eq').value / 100), 200);
+}
+function drawHistory(p, eq) {
+  const h = simulateHistory(p, eq);
+  if (last && last.p === p) last.hist = h;
+  const me = p.persons[0], rAge = me.retireAge, endAge = p.endAge, H = HIST, nData = H.to - H.from + 1;
+  // 결론: 2025년 전에 바닥난 해가 하나라도 있으면 초록(ok)으로 쓰지 않고 큰 글씨에 바닥 횟수를 함께 적는다
+  const yrs = h.lastComp > H.from ? `${H.from}~${h.lastComp}년` : `${H.from}년`;
+  const deplTxt = h.depl ? ` · <b>${h.N}번 중 이미 바닥 ${h.depl}번</b>` : '';
+  const main = h.nComp > 0
+    ? `<div class="v-main ${h.depl === 0 ? 'ok' : 'bad'}">${h.compFull ? `${yrs}에 은퇴한 ${h.nComp}번 중 <b>${h.compFull}번</b>은 ${endAge}세까지 버텼어요` : `${yrs}에 은퇴한 ${h.nComp}번 <b>모두 ${endAge}세 전에 바닥</b>났어요`}${deplTxt}</div>`
+    : `<div class="v-main ${h.depl ? 'bad' : ''}">계획 ${h.need}년이 데이터 ${nData}년보다 길어 <b>${endAge}세까지는 확인할 수 없어요</b>${deplTxt}</div>`;
+  $('hist-verdict').innerHTML = `<div class="v-k">그해에 은퇴했다면 · ${rAge}~${endAge}세 ${h.need}년 · 주식 ${Math.round(eq * 100)}%</div>` + main
+    + `<div class="v-sub">${histParts(h, endAge)}.${h.nComp ? '' : ` <b>계획 나이를 ${h.fitAge}세 이하로 바꾸면 끝까지 확인한 해가 생겨요.</b>`}</div>`;
+  $('hist-cagr').textContent = (h.cagr * 100).toFixed(1) + '%';
+  $('hist-div-note').innerHTML = p.divPost != null
+    ? `<b>세금·건보료용 배당</b>: 주식 몫은 위에서 고른 종목 배당률(연 ${(p.divPost * 100).toFixed(1)}%), 예금 몫은 이자 전체로 봐요. 세금은 위 결과처럼 일반계좌 수익 전체에 ${pct(TAX.DIV)}예요.`
+    : `<b>세금·건보료용 배당</b>: 수익률을 직접 넣어 배당률을 모르니, 주식 몫은 연 ${(HIST.divStock * 100).toFixed(1)}%(S&amp;P500 배당률 가정), 예금 몫은 이자 전체로 봐요(위 결과는 수익 전체를 이자·배당으로 봐요). 세금은 위 결과처럼 일반계좌 수익 전체에 ${pct(TAX.DIV)}예요.`;
+
+  // 가장 나빴던·중간·가장 좋았던 해
+  const card = (title, w, cls, none) => {
+    if (!w) return `<div class="stat-card"><div class="stat-label">${title}</div><div class="stat-value">확인할 수 없음</div><div class="stat-sub">${none}</div></div>`;
+    const left = w.status === 'depl' ? '' : ` · 남은 돈 ${fmtMan(w.endReal)}`;
+    return `<div class="stat-card ${cls}"><div class="stat-label">${title} · ${w.y}년 은퇴</div><div class="stat-value">${w.status === 'depl' ? `${w.deplAge}세에 바닥` : w.status === 'full' ? `${endAge}세까지 버팀` : `${w.lastAge}세까지 남음`}</div><div class="stat-sub">첫해 수익률 ${sPct(w.r1)} · 첫 3년 누적 ${sPct(w.r3)}${left}</div></div>`;
+  };
+  const noComp = `${endAge}세까지 데이터로 끝까지 본 해가 없어요`;
+  $('hist-stats').innerHTML = card('가장 나빴던 해', h.worst, 'accent', '2025년까지 바닥난 해가 없고, 끝까지 본 해도 없어요')
+    + card('중간이었던 해', h.median, '', noComp) + card('가장 좋았던 해', h.best, 'accent-green', noComp);
+
+  // 알림
+  const al = [];
+  if (h.need > nData) al.push(['warn', `<b>${rAge}~${endAge}세 ${h.need}년 계획</b>은 1991~2025년 데이터(${nData}년)보다 길어요. 어느 해에 은퇴했어도 ${endAge}세까지는 확인할 수 없어, 다른 기간을 이어 붙이거나 지어내지 않고 “아직 확인 중”으로 뒀어요.`]);
+  if (h.with97) al.push(['warn', `끝까지 확인한 ${h.nComp}번은 <b>모두 1997년을 지나요</b>. 그해 외환위기로 원/달러 환율이 크게 올라 원화로 본 S&amp;P500이 <b>+${Math.round(HIST.stock[1997 - HIST.from] * 100)}%</b>였어요. ${h.compFull ? '이 한 해 덕에 결과가 좋게 나왔을 수 있어요.' : '이 급등이 있었는데도 모두 바닥났어요.'}`]);
+  al.push(['info', h.indep > 0
+    ? `시작한 해가 1년씩만 달라 기간이 대부분 겹쳐요. ${h.need}년짜리 기간을 서로 겹치지 않게 나누면 <b>${h.indep}개</b>뿐이라, 비율은 참고로만 보세요.`
+    : `계획 기간이 데이터보다 길어 서로 겹치지 않는 기간은 하나도 없어요. ${h.N}개 결과는 서로 독립된 경험이 아니에요.`]);
+  if (eq > 0 && h.cagr > p.rPost + 0.01) al.push(['info', `이 기간 원화로 본 S&amp;P500은 연평균(복리) 약 <b>${(h.cagr * 100).toFixed(1)}%</b>로, 위에 넣은 은퇴 후 수익률(연 ${(p.rPost * 100).toFixed(1)}%)보다 높았어요. 그래서 위 결과보다 좋게 나오는 해가 많을 수 있어요.`]);
+  if (p.crash) al.push(['info', '‘은퇴 직후 폭락’ 가정은 여기서 쓰지 않아요 — 실제 있었던 수익률을 그대로 넣었어요.']);
+  $('hist-alerts').innerHTML = al.map(([k, t]) => `<div class="alert ${k}"><span class="ic">${k === 'warn' ? '!' : 'i'}</span><div>${t}</div></div>`).join('');
+
+  // 차트: 시작한 해마다 은퇴 나이 → 바닥난 나이(또는 확인한 마지막 나이)
+  if (typeof Chart !== 'undefined') {
+    const W = h.wins;
+    const top = w => Math.max(rAge + 0.3, w.status === 'depl' ? w.deplAge : w.lastAge);   // 바닥난 나이(또는 확인한 마지막 나이)까지, 첫해 바닥도 보이게 최소 높이
+    const plan = { id: 'plan', afterDraw(c) { const y = c.scales.y.getPixelForValue(endAge); const g = c.ctx; g.save(); g.strokeStyle = '#D9542B'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(c.chartArea.left, y); g.lineTo(c.chartArea.right, y); g.stroke(); g.setLineDash([]); g.fillStyle = '#D9542B'; g.font = `800 12px ${FONT.family}`; g.fillText(`계획 ${endAge}세`, c.chartArea.left + 4, y - 5); g.restore(); } };
+    if (histChart) histChart.destroy();
+    histChart = new Chart($('hist-chart'), {
+      type: 'bar',
+      data: { labels: W.map(w => w.y), datasets: [{ data: W.map(w => [rAge, top(w)]), backgroundColor: W.map(w => HIST_COL[w.status]), borderWidth: 0, borderSkipped: false }] },
+      options: { responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: it => `${W[it[0].dataIndex].y}년 은퇴`, label: c => { const w = W[c.dataIndex]; return [histResult(w, endAge), `첫해 수익률 ${sPct(w.r1)} · 첫 3년 ${sPct(w.r3)}`]; } } } },
+        scales: { x: { ticks: { font: { ...FONT, size: 11 }, maxRotation: 0, autoSkipPadding: 6, callback: (v, i) => String(W[i].y) }, grid: { display: false } },
+          y: { min: rAge, suggestedMax: Math.max(endAge + 2, ...W.map(top)), ticks: { font: { ...FONT, size: 11 }, callback: v => v + '세' }, grid: { color: '#EDE5D8' } } } },
+      plugins: [plan],
+    });
+  }
+
+  // 표
+  $('hist-table').querySelector('tbody').innerHTML = h.wins.map(w => `<tr><td>${w.y}년</td><td class="${w.r1 < 0 ? 'neg' : ''}">${sPct(w.r1)}</td><td class="${w.r3 < 0 ? 'neg' : ''}">${sPct(w.r3)}</td><td class="${w.status}">${histResult(w, endAge)}</td><td>${w.status === 'depl' ? '—' : fmtMan(w.endReal) + (w.status === 'open' ? ` (${w.lastYear}년 말)` : '')}</td></tr>`).join('');
+}
+
 /* ---- 최대 생활비 (계산이 무거워 잠깐 뒤에) ---- */
 // 최대 생활비가 0원(10만원 미만)일 때 원인: 표시 단위인 월 10만원만 써도 연금계좌를 꺼낼 수 없는 나이(55세 전)에 바닥나면 그 공백기 탓, 아니면 공적연금 부족
 function zeroCause(p) {
@@ -1535,6 +1702,7 @@ $('real-seg').querySelectorAll('button').forEach(b => b.addEventListener('click'
   ST.real = b.dataset.v; $('real-seg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); if (last) renderCharts(last.p, last.res);
 }));
 $('spend2-on').addEventListener('change', () => { $('spend2-wrap').style.display = $('spend2-on').checked ? '' : 'none'; });
+$('hist-eq').addEventListener('change', schedule);
 $('share-btn').addEventListener('click', () => {
   const q = new URLSearchParams(collect()).toString();
   const url = location.origin + location.pathname + '?' + q;
@@ -1560,6 +1728,7 @@ $('copy-btn').addEventListener('click', () => {
     `· 은퇴할 때 금융자산 ${fmtMan(res.retireAssets)}`,
     last.max != null ? `· ${p.endAge}세까지 버티는 최대 생활비 월 ${fmtMan(last.max)}(오늘 돈 가치)` : '',
     `· 은퇴 후 세금 ${fmtMan(S.tax)}${p.taxIndex ? '(세법 기준 물가연동 가정)' : ''} · 건보료 ${p.nhOn ? fmtMan(S.nh) : '계산 안 함'}`,
+    last.hist ? `· 그해에 은퇴했다면(1991~2025년 실제 수익률·물가, 주식 ${Math.round(last.hist.eq * 100)}%): ${histParts(last.hist, p.endAge)}${last.hist.depl ? ` (${last.hist.N}번 중 이미 바닥 ${last.hist.depl}번)` : ''}${last.hist.with97 ? ' · 끝까지 확인한 해는 모두 1997년(원화 S&P500 급등)을 지남' : ''}` : '',
     `https://ttokjaetv.github.io/retire-drawdown/`,
   ].filter(Boolean).join('\n');
   const b = $('copy-btn');
