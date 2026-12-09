@@ -104,14 +104,17 @@ function simulateOnce(p, order, capNoPub) {
 
   /* 일반계좌 한 해 수익 반영.
      세금: 수익 전체에 해마다 15.4% (국내상장 해외 ETF라면 팔 때 낼 세금을 미리 떼는 보수적 단순화).
+     p.taxOnSale(그해에 은퇴했다면)은 은퇴한 해부터 다르다: 이자·배당만 해마다, 매매차익은 팔 때 15.4%.
+     이때 Tb는 평균 원가(은퇴 시점 잔액 + 이후 넣은 돈·재투자 배당)이고, 손실에서 팔면 세금 0 — 환급·손실 이월 없음.
      건보료·금융소득종합과세 판정용 이자·배당(lastFin): 배당 + 그해 팔아서 생긴 차익만.
      배당률을 모르면(직접 입력 수익률) 수익 전체를 이자·배당으로 본다(예금처럼).
      배당은 주가와 따로 나온다: 총수익률이 배당률보다 낮거나 마이너스인 해(폭락)에도 배당은 그대로 받고 그만큼 세금·건보료 판정에 잡힌다.
      (총수익률 = 배당 + 주가 변동이므로, 배당을 받는 해에는 주가 몫이 그만큼 더 떨어진 것으로 본다 — 총자산 변화는 같다) */
-  function growT(x, r, div, sold) {
+  function growT(x, r, div, sold, onSale) {
     const tg = x.T * r;
     const d = div == null ? 0 : Math.max(0, x.T * Math.max(0, div));
-    const dt = Math.max(0, tg, d) * TAX.DIV;            // 배당이 총수익보다 크면 최소한 배당에는 세금이 붙는다
+    // 배당이 총수익보다 크면 최소한 배당에는 세금이 붙는다. onSale이면 배당·이자에만(주가 차익은 draw에서 팔 때)
+    const dt = (onSale && div != null ? d : Math.max(0, tg, d)) * TAX.DIV;
     let fin;
     if (div == null) { fin = Math.max(0, tg); x.Tb = x.T + tg - dt; }
     else {
@@ -119,7 +122,7 @@ function simulateOnce(p, order, capNoPub) {
       fin = d + (sold || 0);
     }
     x.T += tg - dt;
-    x.Tb = Math.min(x.Tb, x.T);
+    if (!onSale) x.Tb = Math.min(x.Tb, x.T);            // 원가 추적 중에는 평가손이 나도 원가를 깎지 않는다
     x.lastFin = fin;
     return dt;
   }
@@ -157,6 +160,7 @@ function simulateOnce(p, order, capNoPub) {
         if (x.sevMode === 'irp') { x.b2 += x.sev; x.retRate = rt / x.sev; x.n2Start = x.age + t; }
         else { x.T += x.sev - rt * TAX.LOCAL; x.Tb += x.sev - rt * TAX.LOCAL; sum.taxRetire += rt * TAX.LOCAL; sum.tax += rt * TAX.LOCAL; row.sevTax = (row.sevTax || 0) + rt * TAX.LOCAL; }
       });
+      if (p.taxOnSale) P.forEach(x => { x.Tb = x.T; });   // 은퇴 전 수익은 이미 해마다 과세 → 은퇴 시점 잔액이 원가
       retireAssets = P.reduce((a, x) => a + x.T + x.F + x.b1 + x.b2 + x.b3, 0);
       retireAssetsBy = P.map(x => ({ T: x.T, F: x.F, b1: x.b1, b2: x.b2, b3: x.b3 }));
     }
@@ -198,6 +202,7 @@ function simulateOnce(p, order, capNoPub) {
     const assumed = P.map(() => 0);   // 인출하면서 미리 떼어 둔 세금
     const capOf = i => (pub[i] > 0 ? SEP : capNoPub * kx);
     const sold = P.map(() => 0);      // 일반계좌에서 팔아 실현한 차익 (건보료·종합과세 판정용)
+    const gainTax = P.map(() => 0);   // 일반계좌를 팔 때 낸 세금 (taxOnSale일 때만, 아니면 0)
 
     function draw(netNeed) {
       let N = netNeed;
@@ -206,7 +211,7 @@ function simulateOnce(p, order, capNoPub) {
         for (let i = 0; i < P.length && N > 0.5; i++) {
           const x = P[i], a = ages[i], w = W[i];
           let avail = 0, tau = 0;
-          if (tier === 'T') avail = x.T;
+          if (tier === 'T') { avail = x.T; if (p.taxOnSale && x.T > 0) tau = Math.max(0, 1 - x.Tb / x.T) * TAX.DIV; }   // 판 몫 중 차익에만
           else if (tier === 'F') avail = x.F;
           else if (tier === 'P1') avail = x.b1;              // 세액공제 받지 않은 원금은 언제든 세금 없이
           else if (a < TR.PENSION.minAge) continue;
@@ -218,7 +223,11 @@ function simulateOnce(p, order, capNoPub) {
           if (avail <= 0.5) continue;
           const g = Math.min(avail, N / (1 - tau));
           N -= g * (1 - tau); assumed[i] += g * tau;
-          if (tier === 'T') { const gs = x.T > 0 ? Math.max(0, 1 - x.Tb / x.T) : 0; sold[i] += g * gs; x.Tb -= g * (1 - gs); x.T -= g; w.T += g; }
+          if (tier === 'T') {
+            const gs = x.T > 0 ? Math.max(0, 1 - x.Tb / x.T) : 0; sold[i] += g * gs; gainTax[i] += g * tau;
+            x.Tb -= p.taxOnSale ? g * (x.Tb / x.T) : g * (1 - gs);   // 원가 추적은 평균 원가: 손실이어도 판 비율만큼 원가가 빠진다
+            x.T -= g; w.T += g;
+          }
           else if (tier === 'F') { x.F -= g; w.F += g; }
           else if (tier === 'P1') { x.b1 -= g; w.P1 += g; }
           else if (tier === 'P2') { x.b2 -= g; w.P2 += g; }
@@ -240,7 +249,7 @@ function simulateOnce(p, order, capNoPub) {
           if (comp < alt) { tPen = comp; how = 'comp'; } else { tPen = alt; how = p3 <= SEP ? 'low' : 'sep'; }
         }
         const tOth = w.P3x * TAX.OTHER_RATE * TAX.LOCAL;
-        return { tRet, tPen, tOth, how, all: tRet + tPen + tOth };
+        return { tRet, tPen, tOth, how, all: tRet + tPen + tOth + gainTax[i] };
       });
     }
     let short = draw(need), tx = actualTax();
@@ -263,7 +272,7 @@ function simulateOnce(p, order, capNoPub) {
     });
     P.forEach((x, i) => {
       // divSeq: 은퇴 n년째 배당·이자율(그해에 은퇴했다면)
-      const dt = growT(x, r, p.divSeq ? p.divSeq[tr] : p.divPost, sold[i]); sum.taxDiv += dt; row.taxDiv = (row.taxDiv || 0) + dt;
+      const dt = growT(x, r, p.divSeq ? p.divSeq[tr] : p.divPost, sold[i], p.taxOnSale); sum.taxDiv += dt; row.taxDiv = (row.taxDiv || 0) + dt;
       if (x.lastFin > TR.FIN_INCOME.threshold * kx) sum.finWarnYears++;
     });
 
@@ -281,11 +290,14 @@ function simulateOnce(p, order, capNoPub) {
     tx.forEach(v => { sum.taxRetire += v.tRet; sum.taxPension += v.tPen; sum.taxOther += v.tOth;
       if (v.how === 'comp') sum.compYears++; if (v.how === 'sep') sum.sepYears++; });
     sum.tax += taxAll + row.pubTax + (row.taxDiv || 0);
+    if (p.taxOnSale) sum.taxGain = (sum.taxGain || 0) + gainTax.reduce((a, v) => a + v, 0);
     if (W.some(w => w.P2x + w.P3x > 0.5)) sum.overYears++;
   }
   const last = P;
   // 끝까지 남은 돈을 다 찾았을 때 손에 쥐는 돈 (퇴직금은 퇴직소득세, 세액공제분·수익은 16.5%)
-  const liquid = last.reduce((a, x) => a + x.T + x.F + x.b1 + x.b2 * (1 - x.retRate * TAX.LOCAL) + x.b3 * (1 - TAX.OTHER_RATE * TAX.LOCAL), 0);
+  // taxOnSale이면 아직 안 판 일반계좌 차익의 세금도 뺀다
+  const liquid = last.reduce((a, x) => a + x.T + x.F + x.b1 + x.b2 * (1 - x.retRate * TAX.LOCAL) + x.b3 * (1 - TAX.OTHER_RATE * TAX.LOCAL)
+    - (p.taxOnSale ? Math.max(0, x.T - x.Tb) * TAX.DIV : 0), 0);
   const deplAge = depleteT == null ? null : me.age + depleteT;
   return { rows, sum, depleteT, deplAge, liquid, retireAssets, retireAssetsBy, R, order, capNoPub,
     npsStart: P.map(x => x.npsStart), npsLegal: P.map(x => x.npsLegal), npsMon: P.map(x => x.npsMon) };
@@ -341,7 +353,7 @@ function historyWindow(p, Y, eq, H = HIST) {
   }
   for (let t = 0; t <= R; t++) ixSeq.push(Math.pow(1 + p.inf, t));
   for (let k = 0; k < n; k++) ixSeq.push(ixSeq[R + k] * (1 + H.cpi[i0 + k]));   // 연말 = 다음 해 연초 물가
-  const res = simulate({ ...p, crash: false, endAge: me.age + R + n - 1, rSeq, ixSeq, divSeq });
+  const res = simulate({ ...p, crash: false, endAge: me.age + R + n - 1, rSeq, ixSeq, divSeq, taxOnSale: true });
   const endT = R + n - 1, endRow = res.rows[endT];
   const status = res.depleteT != null ? 'depl' : n >= need ? 'full' : 'open';
   return {

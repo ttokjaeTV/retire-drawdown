@@ -219,5 +219,30 @@ eq('공적연금 672.5만 → 소득분 하한 20,160', E.nhRegional({ pub: [6.7
   // divSeq를 divPost와 같은 상수로 주면 기존 계산과 완전히 같다
   const q = base({ inf: 0.025, rPost: 0.04, endAge: 90, nhOn: true, divPost: 0.02, me: { cash: 3e8, isa: 5e7 } });
   eq('divSeq 상수 = divPost (완전히 같음)', JSON.stringify(E.simulate({ ...q, divSeq: Array(31).fill(0.02) })) === JSON.stringify(E.simulate(q)) ? 1 : 0, 1, 0); }
+// 24) 과거 계산의 일반계좌 과세(taxOnSale): 이자·배당은 해마다, 매매차익은 팔 때 15.4% (평균 원가)
+{ const TD = E.TAX.DIV;
+  const run = o => E.simulateOnce(base({ taxOnSale: true, spend: 0, me: { cash: 1e8 }, ixSeq: [1, 1, 1, 1, 1], ...o }), E.ORDERS[0], 15e6);
+  // 첫해 5,000만 쓰고(원가 그대로라 세금 0) 남은 5,000만이 2배 → 둘째 해 5,000만: 차익 비율 50% → 판 돈의 7.7%가 세금
+  const a = run({ endAge: 61, spend: 5e7 / 12, rSeq: [1, 0], divSeq: [0, 0] });
+  const g1 = 5e7 / (1 - 0.5 * TD);
+  eq('팔 때 과세: 안 팔아 생긴 차익은 그해 세금 0', a.rows[0].taxDiv + a.rows[0].taxW, 0);
+  eq('팔 때 과세: 판 돈 = 5,000만 ÷ (1 − 차익 50% × 15.4%)', a.rows[1].w[0].T, g1);
+  eq('팔 때 과세: 세금 = 판 돈 × 50% × 15.4%', a.sum.taxGain, g1 * 0.5 * TD);
+  eq('팔 때 과세: 세금 항목 합 = 세금 합계', a.sum.taxRetire + a.sum.taxPension + a.sum.taxOther + a.sum.taxPub + a.sum.taxDiv + a.sum.taxGain, a.sum.tax);
+  // 2,000만씩: 8,000만이 −50% → 손실에서 팔면 세금 0, 원가도 판 비율(절반)만 빠짐 → +200% 뒤 6,000만(원가 4,000만) 차익 비율 1/3
+  const l = run({ endAge: 62, spend: 2e7 / 12, rSeq: [-0.5, 2, 0], divSeq: [0, 0, 0] });
+  eq('손실에서 팔면 세금 0', l.rows[1].taxW, 0);
+  eq('평균 원가: 다음 매도는 차익 1/3에 과세(손실 이월 없음)', l.rows[2].taxW, 2e7 / (1 - TD / 3) * TD / 3);
+  // 배당 2%·총수익 10%·인출 0: 배당에만 과세, 안 판 차익의 세금은 '다 찾았을 때'에서 뺀다
+  const d = run({ endAge: 60, rSeq: [0.1], divSeq: [0.02] });
+  const T = 1.1e8 - 2e6 * TD, cost = 1e8 + 2e6 * (1 - TD);
+  eq('배당·이자는 해마다 과세', d.sum.taxDiv, 2e6 * TD);
+  eq('다 찾았을 때 = 잔액 − 안 판 차익 × 15.4%', d.liquid, T - (T - cost) * TD);
+  // 은퇴 전 수익은 현행대로 해마다 과세했으니 은퇴 시점 잔액이 원가
+  const s = run({ endAge: 60, spend: 1e6, rPre: 0.1, divPre: 0, rSeq: [0], divSeq: [0], me: { age: 59, retireAge: 60, cash: 1e8 } });
+  eq('은퇴 전 수익은 다시 과세하지 않음', s.sum.taxGain, 0);
+  const pc = base({ endAge: 79, spend: 1e6, me: { cash: 3e8 } });
+  eq('과거 계산은 팔 때 과세를 쓴다', E.historyWindow(pc, 2000, 1).res.sum.taxGain > 0 ? 1 : 0, 1, 0);
+  eq('고정 수익률 결과에는 없음', 'taxGain' in E.simulate(pc).sum ? 1 : 0, 0, 0); }
 console.log('예시 결과: 고갈', best.deplAge, '순서', best.order.join('>'), 'cap', best.capNoPub / 1e4, '최대 월', Math.round(E.maxSpend(big) / 1e4));
 console.log(fail ? `\n${fail} FAIL` : '\nALL PASS');

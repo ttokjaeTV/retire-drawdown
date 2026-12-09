@@ -828,7 +828,7 @@
         <p class="scroll-hint sh-on" aria-hidden="true">← 옆으로 밀어 보세요 →</p>
         <div class="table-wrap">
           <table class="data-table" id="hist-table">
-            <thead><tr><th>은퇴한 해</th><th>첫해 수익률</th><th>첫 3년 누적</th><th>결과</th><th>남은 돈 (오늘 돈 가치)</th></tr></thead>
+            <thead><tr><th>은퇴한 해</th><th>첫해 수익률</th><th>첫 3년 누적</th><th>결과</th><th>남은 돈 (오늘 돈 가치)<br>안 판 차익 세금 빼기 전</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -839,7 +839,7 @@
           <li><b>주식</b>: 미국 S&amp;P500 총수익지수(배당 재투자)를 해마다 연말 원/달러 환율로 바꾼 수익률. 지수 Yahoo Finance ^SP500TR, 환율 서울외국환중개 매매기준율. 운용보수·세금 빼기 전 숫자예요.</li>
           <li><b>예금(주식이 아닌 돈)</b>: 그해 한국 물가상승률 + 1%p. 실제 예금금리(World Bank, 1996~2025년)는 평균 물가 + 1.7%p, 2010년 이후는 물가 + 0.5%p 정도였어요.</li>
           <li><b>물가</b>: 은퇴한 뒤에는 그해 실제 한국 소비자물가 상승률(World Bank)로 생활비·건보료·공적연금을 올려요. 은퇴 전 모으는 기간은 위에 넣은 수익률·물가 그대로예요.</li>
-          <li><b>남은 돈</b>은 위 결과처럼 오늘 돈 가치예요(은퇴한 뒤로는 그때그때 실제 물가로 나눈 값).</li>
+          <li><b>남은 돈</b>은 위 결과처럼 오늘 돈 가치예요(은퇴한 뒤로는 그때그때 실제 물가로 나눈 값). 일반계좌에서 아직 안 판 차익의 세금은 빼기 전 금액이에요. 가장 나빴던·중간·좋았던 해도 이 기준으로 골라요.</li>
           <li>위에서 고른 종목·수익률 대신 <b>주식은 모두 S&amp;P500으로</b> 봐요. 보수적 보정·‘은퇴 직후 폭락’은 여기서 쓰지 않아요.</li>
           <li id="hist-div-note"></li>
         </ul>
@@ -1057,14 +1057,17 @@ function simulateOnce(p, order, capNoPub) {
 
   /* 일반계좌 한 해 수익 반영.
      세금: 수익 전체에 해마다 15.4% (국내상장 해외 ETF라면 팔 때 낼 세금을 미리 떼는 보수적 단순화).
+     p.taxOnSale(그해에 은퇴했다면)은 은퇴한 해부터 다르다: 이자·배당만 해마다, 매매차익은 팔 때 15.4%.
+     이때 Tb는 평균 원가(은퇴 시점 잔액 + 이후 넣은 돈·재투자 배당)이고, 손실에서 팔면 세금 0 — 환급·손실 이월 없음.
      건보료·금융소득종합과세 판정용 이자·배당(lastFin): 배당 + 그해 팔아서 생긴 차익만.
      배당률을 모르면(직접 입력 수익률) 수익 전체를 이자·배당으로 본다(예금처럼).
      배당은 주가와 따로 나온다: 총수익률이 배당률보다 낮거나 마이너스인 해(폭락)에도 배당은 그대로 받고 그만큼 세금·건보료 판정에 잡힌다.
      (총수익률 = 배당 + 주가 변동이므로, 배당을 받는 해에는 주가 몫이 그만큼 더 떨어진 것으로 본다 — 총자산 변화는 같다) */
-  function growT(x, r, div, sold) {
+  function growT(x, r, div, sold, onSale) {
     const tg = x.T * r;
     const d = div == null ? 0 : Math.max(0, x.T * Math.max(0, div));
-    const dt = Math.max(0, tg, d) * TAX.DIV;            // 배당이 총수익보다 크면 최소한 배당에는 세금이 붙는다
+    // 배당이 총수익보다 크면 최소한 배당에는 세금이 붙는다. onSale이면 배당·이자에만(주가 차익은 draw에서 팔 때)
+    const dt = (onSale && div != null ? d : Math.max(0, tg, d)) * TAX.DIV;
     let fin;
     if (div == null) { fin = Math.max(0, tg); x.Tb = x.T + tg - dt; }
     else {
@@ -1072,7 +1075,7 @@ function simulateOnce(p, order, capNoPub) {
       fin = d + (sold || 0);
     }
     x.T += tg - dt;
-    x.Tb = Math.min(x.Tb, x.T);
+    if (!onSale) x.Tb = Math.min(x.Tb, x.T);            // 원가 추적 중에는 평가손이 나도 원가를 깎지 않는다
     x.lastFin = fin;
     return dt;
   }
@@ -1110,6 +1113,7 @@ function simulateOnce(p, order, capNoPub) {
         if (x.sevMode === 'irp') { x.b2 += x.sev; x.retRate = rt / x.sev; x.n2Start = x.age + t; }
         else { x.T += x.sev - rt * TAX.LOCAL; x.Tb += x.sev - rt * TAX.LOCAL; sum.taxRetire += rt * TAX.LOCAL; sum.tax += rt * TAX.LOCAL; row.sevTax = (row.sevTax || 0) + rt * TAX.LOCAL; }
       });
+      if (p.taxOnSale) P.forEach(x => { x.Tb = x.T; });   // 은퇴 전 수익은 이미 해마다 과세 → 은퇴 시점 잔액이 원가
       retireAssets = P.reduce((a, x) => a + x.T + x.F + x.b1 + x.b2 + x.b3, 0);
       retireAssetsBy = P.map(x => ({ T: x.T, F: x.F, b1: x.b1, b2: x.b2, b3: x.b3 }));
     }
@@ -1151,6 +1155,7 @@ function simulateOnce(p, order, capNoPub) {
     const assumed = P.map(() => 0);   // 인출하면서 미리 떼어 둔 세금
     const capOf = i => (pub[i] > 0 ? SEP : capNoPub * kx);
     const sold = P.map(() => 0);      // 일반계좌에서 팔아 실현한 차익 (건보료·종합과세 판정용)
+    const gainTax = P.map(() => 0);   // 일반계좌를 팔 때 낸 세금 (taxOnSale일 때만, 아니면 0)
 
     function draw(netNeed) {
       let N = netNeed;
@@ -1159,7 +1164,7 @@ function simulateOnce(p, order, capNoPub) {
         for (let i = 0; i < P.length && N > 0.5; i++) {
           const x = P[i], a = ages[i], w = W[i];
           let avail = 0, tau = 0;
-          if (tier === 'T') avail = x.T;
+          if (tier === 'T') { avail = x.T; if (p.taxOnSale && x.T > 0) tau = Math.max(0, 1 - x.Tb / x.T) * TAX.DIV; }   // 판 몫 중 차익에만
           else if (tier === 'F') avail = x.F;
           else if (tier === 'P1') avail = x.b1;              // 세액공제 받지 않은 원금은 언제든 세금 없이
           else if (a < TR.PENSION.minAge) continue;
@@ -1171,7 +1176,11 @@ function simulateOnce(p, order, capNoPub) {
           if (avail <= 0.5) continue;
           const g = Math.min(avail, N / (1 - tau));
           N -= g * (1 - tau); assumed[i] += g * tau;
-          if (tier === 'T') { const gs = x.T > 0 ? Math.max(0, 1 - x.Tb / x.T) : 0; sold[i] += g * gs; x.Tb -= g * (1 - gs); x.T -= g; w.T += g; }
+          if (tier === 'T') {
+            const gs = x.T > 0 ? Math.max(0, 1 - x.Tb / x.T) : 0; sold[i] += g * gs; gainTax[i] += g * tau;
+            x.Tb -= p.taxOnSale ? g * (x.Tb / x.T) : g * (1 - gs);   // 원가 추적은 평균 원가: 손실이어도 판 비율만큼 원가가 빠진다
+            x.T -= g; w.T += g;
+          }
           else if (tier === 'F') { x.F -= g; w.F += g; }
           else if (tier === 'P1') { x.b1 -= g; w.P1 += g; }
           else if (tier === 'P2') { x.b2 -= g; w.P2 += g; }
@@ -1193,7 +1202,7 @@ function simulateOnce(p, order, capNoPub) {
           if (comp < alt) { tPen = comp; how = 'comp'; } else { tPen = alt; how = p3 <= SEP ? 'low' : 'sep'; }
         }
         const tOth = w.P3x * TAX.OTHER_RATE * TAX.LOCAL;
-        return { tRet, tPen, tOth, how, all: tRet + tPen + tOth };
+        return { tRet, tPen, tOth, how, all: tRet + tPen + tOth + gainTax[i] };
       });
     }
     let short = draw(need), tx = actualTax();
@@ -1216,7 +1225,7 @@ function simulateOnce(p, order, capNoPub) {
     });
     P.forEach((x, i) => {
       // divSeq: 은퇴 n년째 배당·이자율(그해에 은퇴했다면)
-      const dt = growT(x, r, p.divSeq ? p.divSeq[tr] : p.divPost, sold[i]); sum.taxDiv += dt; row.taxDiv = (row.taxDiv || 0) + dt;
+      const dt = growT(x, r, p.divSeq ? p.divSeq[tr] : p.divPost, sold[i], p.taxOnSale); sum.taxDiv += dt; row.taxDiv = (row.taxDiv || 0) + dt;
       if (x.lastFin > TR.FIN_INCOME.threshold * kx) sum.finWarnYears++;
     });
 
@@ -1234,11 +1243,14 @@ function simulateOnce(p, order, capNoPub) {
     tx.forEach(v => { sum.taxRetire += v.tRet; sum.taxPension += v.tPen; sum.taxOther += v.tOth;
       if (v.how === 'comp') sum.compYears++; if (v.how === 'sep') sum.sepYears++; });
     sum.tax += taxAll + row.pubTax + (row.taxDiv || 0);
+    if (p.taxOnSale) sum.taxGain = (sum.taxGain || 0) + gainTax.reduce((a, v) => a + v, 0);
     if (W.some(w => w.P2x + w.P3x > 0.5)) sum.overYears++;
   }
   const last = P;
   // 끝까지 남은 돈을 다 찾았을 때 손에 쥐는 돈 (퇴직금은 퇴직소득세, 세액공제분·수익은 16.5%)
-  const liquid = last.reduce((a, x) => a + x.T + x.F + x.b1 + x.b2 * (1 - x.retRate * TAX.LOCAL) + x.b3 * (1 - TAX.OTHER_RATE * TAX.LOCAL), 0);
+  // taxOnSale이면 아직 안 판 일반계좌 차익의 세금도 뺀다
+  const liquid = last.reduce((a, x) => a + x.T + x.F + x.b1 + x.b2 * (1 - x.retRate * TAX.LOCAL) + x.b3 * (1 - TAX.OTHER_RATE * TAX.LOCAL)
+    - (p.taxOnSale ? Math.max(0, x.T - x.Tb) * TAX.DIV : 0), 0);
   const deplAge = depleteT == null ? null : me.age + depleteT;
   return { rows, sum, depleteT, deplAge, liquid, retireAssets, retireAssetsBy, R, order, capNoPub,
     npsStart: P.map(x => x.npsStart), npsLegal: P.map(x => x.npsLegal), npsMon: P.map(x => x.npsMon) };
@@ -1294,7 +1306,7 @@ function historyWindow(p, Y, eq, H = HIST) {
   }
   for (let t = 0; t <= R; t++) ixSeq.push(Math.pow(1 + p.inf, t));
   for (let k = 0; k < n; k++) ixSeq.push(ixSeq[R + k] * (1 + H.cpi[i0 + k]));   // 연말 = 다음 해 연초 물가
-  const res = simulate({ ...p, crash: false, endAge: me.age + R + n - 1, rSeq, ixSeq, divSeq });
+  const res = simulate({ ...p, crash: false, endAge: me.age + R + n - 1, rSeq, ixSeq, divSeq, taxOnSale: true });
   const endT = R + n - 1, endRow = res.rows[endT];
   const status = res.depleteT != null ? 'depl' : n >= need ? 'full' : 'open';
   return {
@@ -1984,14 +1996,15 @@ function drawHistory(p, eq) {
   $('hist-verdict').innerHTML = `<div class="v-k">그해에 은퇴했다면 · ${rAge}~${endAge}세 ${h.need}년 · 주식 ${Math.round(eq * 100)}%</div>` + main
     + `<div class="v-sub">${histParts(h, endAge)}.${h.nComp ? '' : ` <b>계획 나이를 ${h.fitAge}세 이하로 바꾸면 끝까지 확인한 해가 생겨요.</b>`}</div>`;
   $('hist-cagr').textContent = (h.cagr * 100).toFixed(1) + '%';
-  $('hist-div-note').innerHTML = p.divPost != null
-    ? `<b>세금·건보료용 배당</b>: 주식 몫은 위에서 고른 종목 배당률(연 ${(p.divPost * 100).toFixed(1)}%), 예금 몫은 이자 전체로 봐요. 세금은 위 결과처럼 일반계좌 수익 전체에 ${pct(TAX.DIV)}예요.`
-    : `<b>세금·건보료용 배당</b>: 수익률을 직접 넣어 배당률을 모르니, 주식 몫은 연 ${(HIST.divStock * 100).toFixed(1)}%(S&amp;P500 배당률 가정), 예금 몫은 이자 전체로 봐요(위 결과는 수익 전체를 이자·배당으로 봐요). 세금은 위 결과처럼 일반계좌 수익 전체에 ${pct(TAX.DIV)}예요.`;
+  const histTax = ` <b>일반계좌 세금</b>은 위 결과와 달라요. 은퇴한 해부터 이자·배당은 해마다, 매매차익은 <b>팔 때</b> ${pct(TAX.DIV)}를 떼요(은퇴 시점 잔액을 원가로 보고 평균 원가로 계산). 판 차익은 금융소득에 합산돼 건보료가 늘 수 있어요. 주식·예금 비중을 맞추는 매매의 차익 세금, 손실 이월·과표기준가는 넣지 않았어요. 국내상장 해외 ETF 기준이라, 매매차익이 비과세인 국내주식형이면 팔 때 세금·건보료가 실제보다 많게 잡혀요. 은퇴 전 모으는 기간은 위 결과와 같아요.`;
+  $('hist-div-note').innerHTML = (p.divPost != null
+    ? `<b>세금·건보료용 배당</b>: 주식 몫은 위에서 고른 종목 배당률(연 ${(p.divPost * 100).toFixed(1)}%), 예금 몫은 이자 전체로 봐요.`
+    : `<b>세금·건보료용 배당</b>: 수익률을 직접 넣어 배당률을 모르니, 주식 몫은 연 ${(HIST.divStock * 100).toFixed(1)}%(S&amp;P500 배당률 가정), 예금 몫은 이자 전체로 봐요(위 결과는 수익 전체를 이자·배당으로 봐요).`) + histTax;
 
   // 가장 나빴던·중간·가장 좋았던 해
   const card = (title, w, cls, none) => {
     if (!w) return `<div class="stat-card"><div class="stat-label">${title}</div><div class="stat-value">확인할 수 없음</div><div class="stat-sub">${none}</div></div>`;
-    const left = w.status === 'depl' ? '' : ` · 남은 돈 ${fmtMan(w.endReal)}`;
+    const left = w.status === 'depl' ? '' : ` · 남은 돈 ${fmtMan(w.endReal)}(안 판 차익 세금 빼기 전)`;
     return `<div class="stat-card ${cls}"><div class="stat-label">${title} · ${w.y}년 은퇴</div><div class="stat-value">${w.status === 'depl' ? `${w.deplAge}세에 바닥` : w.status === 'full' ? `${endAge}세까지 버팀` : `${w.lastAge}세까지 남음`}</div><div class="stat-sub">첫해 수익률 ${sPct(w.r1)} · 첫 3년 누적 ${sPct(w.r3)}${left}</div></div>`;
   };
   const noComp = `${endAge}세까지 데이터로 끝까지 본 해가 없어요`;
