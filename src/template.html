@@ -5,6 +5,7 @@
 <script src="https://ttokjaetv.github.io/member-lock.js"></script>
 <script src="https://ttokjaetv.github.io/profile-v1.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://ttokjaetv.github.io/textsize-v1.js"></script>
 <title>노후 자금 고갈 시뮬레이터 · 똑재TV</title>
 <link rel="icon" href="/favicon.ico">
 <meta name="description" content="국민연금·퇴직금·연금저축·IRP·ISA·예금을 넣으면 은퇴 후 해마다 세금과 건강보험료까지 계산해 노후 자금이 몇 살에 바닥나는지 알려 주는 무료 시뮬레이터. 2026년 세법·건보료 기준.">
@@ -464,6 +465,8 @@
   .pf-box .pf-tot { margin-top: auto; padding-top: 10px; }
   .pf-quick { flex-wrap: nowrap; }
   .pf-quick .chip { white-space: nowrap; }
+  @media (max-width: 420px) { .pf-box, .pf-box .pf, .pf-box .pf-pfonly { min-width: 0; } .pf-quick { flex-wrap: wrap; } .pf-modeseg button { word-break: keep-all; }
+    .pf-row { display: flex; flex-wrap: wrap; } .pf-nm { flex: 1 1 90px; min-width: 0; } .pf-tr { margin-left: auto; } .pf-w { width: 74px; } .pf-x { flex: 0 0 28px; } }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .chip { border: 1.5px solid var(--border); background: var(--white); border-radius: 999px; padding: 6px 12px; font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink-soft); cursor: pointer; }
   .chip:hover, .chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
